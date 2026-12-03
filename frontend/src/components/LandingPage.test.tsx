@@ -28,11 +28,13 @@ describe("LandingPage", () => {
     expect(within(footer).getByText("PoliCRM")).toBeInTheDocument();
   });
 
-  it("shows the current year in the footer copyright notice", () => {
+  it("carries the linked Axion attribution in the footer", () => {
+    // DESIGN.md requires "An Axion Ventures project", linked, in the footer.
+    // There is no copyright year in the design system, so none is asserted.
     renderLandingPage();
-    const year = String(new Date().getFullYear());
     const footer = screen.getByRole("contentinfo");
-    expect(within(footer).getByText(new RegExp(year))).toBeInTheDocument();
+    const credit = within(footer).getByText("An Axion Ventures project");
+    expect(credit.closest("a")).toHaveAttribute("href", "https://axionventures.com.au");
   });
 
   // ── Hero section ──────────────────────────────────────────────────────────
@@ -40,7 +42,7 @@ describe("LandingPage", () => {
   it("renders the hero headline", () => {
     renderLandingPage();
     expect(
-      screen.getByRole("heading", { name: /your party's operating system/i }),
+      screen.getByRole("heading", { name: /member management built for people trying to win/i }),
     ).toBeInTheDocument();
   });
 

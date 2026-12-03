@@ -11,19 +11,40 @@ describe("MembershipBadge", () => {
     expect(screen.getByText("Active")).toBeInTheDocument();
   });
 
-  it('renders "Lapsed" label for lapsed status', () => {
+  // Labels are the user-facing strings from DESIGN.md §Status Colors, not the enum values.
+  // 'lapsed' reads Pending, 'suspended' reads Flagged, 'resigned' reads Inactive.
+  it('renders "Pending" label for lapsed status', () => {
     render(<MembershipBadge status="lapsed" />);
-    expect(screen.getByText("Lapsed")).toBeInTheDocument();
+    expect(screen.getByText("Pending")).toBeInTheDocument();
   });
 
-  it('renders "Resigned" label for resigned status', () => {
+  it('renders "Inactive" label for resigned status', () => {
     render(<MembershipBadge status="resigned" />);
-    expect(screen.getByText("Resigned")).toBeInTheDocument();
+    expect(screen.getByText("Inactive")).toBeInTheDocument();
   });
 
-  it('renders "Suspended" label for suspended status', () => {
+  it('renders "Flagged" label for suspended status', () => {
     render(<MembershipBadge status="suspended" />);
-    expect(screen.getByText("Suspended")).toBeInTheDocument();
+    expect(screen.getByText("Flagged")).toBeInTheDocument();
+  });
+
+  it('maps each status to a distinct documented label', () => {
+    // guards against a status silently falling back to another status's label,
+    // which is how the original mismatch went unnoticed
+    const expected: Record<MembershipStatus, string> = {
+      active: "Active",
+      lapsed: "Pending",
+      suspended: "Flagged",
+      resigned: "Inactive",
+    };
+    const seen = new Set<string>();
+    for (const [status, label] of Object.entries(expected)) {
+      const { unmount } = render(<MembershipBadge status={status as MembershipStatus} />);
+      expect(screen.getByText(label)).toBeInTheDocument();
+      seen.add(label);
+      unmount();
+    }
+    expect(seen.size).toBe(4);
   });
 
   // ── Element structure ────────────────────────────────────────────────────
@@ -91,16 +112,17 @@ describe("MembershipBadge", () => {
 
   // ── Icon rendering ────────────────────────────────────────────────────────
 
-  it("renders an SVG icon inside the badge", () => {
+  it("renders a status dot inside the badge", () => {
+    // the dot is a styled span, not an SVG, per the brand iconography spec
     const { container } = render(<MembershipBadge status="active" />);
-    const svg = container.querySelector("svg");
-    expect(svg).toBeInTheDocument();
+    const dot = container.querySelector(".badge > span");
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveStyle({ width: "4px", height: "4px", borderRadius: "50%" });
   });
 
-  it("renders exactly one icon per badge", () => {
+  it("renders exactly one status dot per badge", () => {
     const { container } = render(<MembershipBadge status="lapsed" />);
-    const svgs = container.querySelectorAll("svg");
-    expect(svgs.length).toBe(1);
+    expect(container.querySelectorAll(".badge > span").length).toBe(1);
   });
 
   // ── Boundary / regression ─────────────────────────────────────────────────
