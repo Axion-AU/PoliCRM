@@ -36,8 +36,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install GeckoDriver (latest release)
-RUN GECKODRIVER_VERSION=$(curl -s https://api.github.com/repos/mozilla/geckodriver/releases/latest | grep 'tag_name' | cut -d\" -f4) && \
+# Install GeckoDriver pinned. The unauthenticated latest release lookup is rate limit prone on shared CI runners and fails the build.
+RUN GECKODRIVER_VERSION=v0.37.1 && \
     wget -q "https://github.com/mozilla/geckodriver/releases/download/$GECKODRIVER_VERSION/geckodriver-$GECKODRIVER_VERSION-linux64.tar.gz" && \
     tar -xzf "geckodriver-$GECKODRIVER_VERSION-linux64.tar.gz" -C /usr/local/bin && \
     rm "geckodriver-$GECKODRIVER_VERSION-linux64.tar.gz" && \
@@ -53,7 +53,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY src/ ./src/
 
 # Copy built frontend artifacts from stage 1
-COPY --from=frontend-builder /build/frontend/src/api/static/dist ./src/api/static/dist
+COPY --from=frontend-builder /build/src/api/static/dist ./src/api/static/dist
 
 # Copy alembic migrations
 COPY alembic.ini .
