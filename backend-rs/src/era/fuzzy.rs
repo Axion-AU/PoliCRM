@@ -1,7 +1,7 @@
 /// Fuzzy matching for ERA records.
 ///
 /// Scoring mirrors the Python rapidfuzz implementation:
-///   - `fuzz.ratio`         → `normalized_levenshtein` (0–1, scaled to 0–100)
+///   - `fuzz.ratio`         → `normalized_levenshtein` (0 to 1, scaled to 0 to 100)
 ///   - `fuzz.partial_ratio` → sliding-window best ratio over the longer string
 ///
 /// Weights: name 70 %, address 30 %.
@@ -14,12 +14,12 @@ use super::parse::normalize_name;
 
 // ─── Default threshold ────────────────────────────────────────────────────────
 
-/// Minimum overall score (0–100) for a match to be accepted.
+/// Minimum overall score (0 to 100) for a match to be accepted.
 pub const MATCH_THRESHOLD: i64 = 80;
 
 // ─── Core scoring ─────────────────────────────────────────────────────────────
 
-/// `fuzz.ratio` equivalent: normalised Levenshtein distance → 0–100 integer.
+/// `fuzz.ratio` equivalent: normalised Levenshtein distance, scaled to an integer from 0 to 100.
 #[inline]
 fn ratio(a: &str, b: &str) -> i64 {
     (normalized_levenshtein(a, b) * 100.0).round() as i64
@@ -65,7 +65,7 @@ fn partial_ratio(shorter: &str, longer: &str) -> i64 {
 
 // ─── Public scoring functions ─────────────────────────────────────────────────
 
-/// Score the name component of a match (0–100).
+/// Score the name component of a match (0 to 100).
 ///
 /// Returns `(name_score, surname_score, given_score)`.
 pub fn name_score(
@@ -80,14 +80,20 @@ pub fn name_score(
     let eg = normalize_name(era_given);
 
     let surname_sc = ratio(&ms, &es);
-    let given_sc = partial_ratio(&mg, &eg);
+    // A missing given name on either side is neutral (50), matching the
+    // Python name_only branch, rather than scoring as a mismatch (0).
+    let given_sc = if mg.is_empty() || eg.is_empty() {
+        50
+    } else {
+        partial_ratio(&mg, &eg)
+    };
 
     // Surname weighted 60 %, given names 40 %
     let name_sc = (surname_sc * 60 + given_sc * 40) / 100;
     (name_sc, surname_sc, given_sc)
 }
 
-/// Score the address component of a match (0–100).
+/// Score the address component of a match (0 to 100).
 pub fn address_score(
     member_locality: &str,
     member_postcode: &str,
@@ -98,9 +104,13 @@ pub fn address_score(
         &normalize_name(member_locality),
         &normalize_name(era_locality),
     );
-    let postcode_sc: i64 = if !member_postcode.is_empty()
-        && member_postcode.trim() == era_postcode.trim()
-    {
+    let member_pc = member_postcode.trim();
+    let era_pc = era_postcode.trim();
+    // A missing postcode on either side is neutral (50). Only a postcode
+    // present on both sides can match (100) or mismatch (0).
+    let postcode_sc: i64 = if member_pc.is_empty() || era_pc.is_empty() {
+        50
+    } else if member_pc == era_pc {
         100
     } else {
         0
@@ -112,7 +122,7 @@ pub fn address_score(
 
 /// Composite match score between a CRM member and an ERA record.
 ///
-/// Returns `(overall_score, name_score, address_score)` all in 0–100.
+/// Returns `(overall_score, name_score, address_score)` all in the range 0 to 100.
 pub fn match_score(
     member_surname: &str,
     member_given: &str,
@@ -195,5 +205,52 @@ mod tests {
         let sc = address_score("Brisbane", "4000", "Brisbane", "4001");
         // locality matches but postcode doesn't
         assert!(sc >= 45 && sc <= 55, "got {sc}");
+    }
+
+    // Regression tests: missing data is neutral, not a mismatch.
+    // The Python matcher scored a missing given name as neutral 50.
+    // The Rust port scored it 0, which could push an exact surname and
+    // address match below MATCH_THRESHOLD.
+
+    #[test]
+    fn test_name_score_missing_given_is_neutral() {
+        let (name_sc, surname_sc, given_sc) = name_score("Smith", "", "Smith", "John");
+        assert_eq!(surname_sc, 100);
+        assert_eq!(given_sc, 50);
+        assert_eq!(name_sc, 80);
+
+        let (name_sc2, _, given_sc2) = name_score("Smith", "John", "Smith", "");
+        assert_eq!(given_sc2, 50);
+        assert_eq!(name_sc2, 80);
+    }
+
+    #[test]
+    fn test_match_score_missing_given_exact_surname_and_address() {
+        let (overall, name_sc, addr_sc) = match_score(
+            "Smith", "", "Melbourne", "3000",
+            "Smith", "John", "Melbourne", "3000",
+        );
+        assert_eq!(name_sc, 80);
+        assert_eq!(addr_sc, 100);
+        assert_eq!(overall, 86);
+        assert!(overall >= MATCH_THRESHOLD, "got {overall}");
+    }
+
+    #[test]
+    fn test_address_score_missing_postcode_is_neutral() {
+        assert_eq!(address_score("Brisbane", "", "Brisbane", "4000"), 75);
+        assert_eq!(address_score("Brisbane", "4000", "Brisbane", ""), 75);
+        assert_eq!(address_score("Brisbane", "", "Brisbane", ""), 75);
+        assert_eq!(address_score("Brisbane", "  ", "Brisbane", "4000"), 75);
+    }
+
+    #[test]
+    fn test_match_score_missing_given_and_postcode_stays_below_threshold() {
+        let (overall, name_sc, addr_sc) = match_score(
+            "Smith", "", "Melbourne", "",
+            "Smith", "John", "Melbourne", "3000",
+        );
+        assert_eq!((overall, name_sc, addr_sc), (78, 80, 75));
+        assert!(overall < MATCH_THRESHOLD, "got {overall}");
     }
 }
