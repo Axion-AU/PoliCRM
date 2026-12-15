@@ -53,7 +53,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY src/ ./src/
 
 # Copy built frontend artifacts from stage 1
-COPY --from=frontend-builder /build/frontend/src/api/static/dist ./src/api/static/dist
+COPY --from=frontend-builder /build/src/api/static/dist ./src/api/static/dist
 
 # Copy alembic migrations
 COPY alembic.ini .
