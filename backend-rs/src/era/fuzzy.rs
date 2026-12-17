@@ -35,15 +35,15 @@ fn partial_ratio(shorter: &str, longer: &str) -> i64 {
         return 0;
     }
 
-    let (s, l) = if shorter.len() <= longer.len() {
-        (shorter, longer)
-    } else {
-        (longer, shorter)
-    };
-
-    // Operate on character boundaries.
-    let s_chars: Vec<char> = s.chars().collect();
-    let l_chars: Vec<char> = l.chars().collect();
+    // Operate on character boundaries, and choose the shorter string by
+    // character count. Byte length disagrees for multibyte text and would
+    // make the window longer than the string it slices.
+    let mut s_chars: Vec<char> = shorter.chars().collect();
+    let mut l_chars: Vec<char> = longer.chars().collect();
+    if s_chars.len() > l_chars.len() {
+        std::mem::swap(&mut s_chars, &mut l_chars);
+    }
+    let s: String = s_chars.iter().collect();
 
     let window = s_chars.len();
     let range = l_chars.len().saturating_sub(window) + 1;
@@ -51,7 +51,7 @@ fn partial_ratio(shorter: &str, longer: &str) -> i64 {
     let mut best: i64 = 0;
     for i in 0..range {
         let window_str: String = l_chars[i..i + window].iter().collect();
-        let score = ratio(s, &window_str);
+        let score = ratio(&s, &window_str);
         if score > best {
             best = score;
         }
@@ -169,6 +169,16 @@ mod tests {
     fn test_partial_ratio_no_match() {
         let score = partial_ratio("smith", "jones");
         assert!(score < 60, "got {score}");
+    }
+
+    #[test]
+    fn test_partial_ratio_multibyte_does_not_panic() {
+        // Two characters in four bytes against three characters in three
+        // bytes: choosing the shorter string by byte length would slice a
+        // three character window out of a two character string.
+        let score = partial_ratio("éé", "abc");
+        assert!((0..=100).contains(&score), "got {score}");
+        assert_eq!(partial_ratio("éé", "éé"), 100);
     }
 
     #[test]
