@@ -689,3 +689,106 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gnaf_tests_{}_{}", std::process::id(), name));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn parse_gnaf_pid_extracts_trailing_digits() {
+        assert_eq!(parse_gnaf_pid("GAVIC411073"), Some(411073));
+        assert_eq!(parse_gnaf_pid("12345"), Some(12345));
+        assert_eq!(parse_gnaf_pid("GAVIC000123"), Some(123));
+    }
+
+    #[test]
+    fn parse_gnaf_pid_rejects_missing_and_overflowing_values() {
+        assert_eq!(parse_gnaf_pid(""), None);
+        assert_eq!(parse_gnaf_pid("no-digits"), None);
+        assert_eq!(parse_gnaf_pid("GAVIC99999999999"), None);
+    }
+
+    #[test]
+    fn authority_map_reads_columns_by_header_name() {
+        let dir = temp_dir("authority");
+        fs::write(dir.join("authority.psv"), "NAME|CODE\nAlpha|A\nBeta|B\n").unwrap();
+        let map = load_authority_map(&dir, "authority.psv");
+        assert_eq!(map.len(), 2);
+        assert_eq!(map.get("A"), Some(&"Alpha".to_string()));
+        assert_eq!(map.get("B"), Some(&"Beta".to_string()));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn authority_map_missing_file_is_empty() {
+        let dir = temp_dir("authority-missing");
+        let map = load_authority_map(&dir, "absent.psv");
+        assert!(map.is_empty());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn locality_map_detects_columns_by_header_name() {
+        let dir = temp_dir("locality");
+        fs::write(
+            dir.join("VIC_LOCALITY_psv.psv"),
+            "LOCALITY_NAME|IGNORED|ALSO_IGNORED|LOCALITY_PID\nRichmond|a|b|VIC123\n",
+        )
+        .unwrap();
+        let map = load_locality_map(&dir, "VIC");
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get("VIC123"), Some(&"Richmond".to_string()));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn street_locality_map_keeps_name_type_and_suffix() {
+        let dir = temp_dir("street");
+        fs::write(
+            dir.join("VIC_STREET_LOCALITY_psv.psv"),
+            "STREET_SUFFIX_CODE|STREET_NAME|X|STREET_TYPE_CODE|STREET_LOCALITY_PID\nN|Collins|z|ST|SL1\n",
+        )
+        .unwrap();
+        let map = load_street_locality_map(&dir, "VIC");
+        let info = map.get("SL1").expect("street locality entry");
+        assert_eq!(info.name, "Collins");
+        assert_eq!(info.type_code, "ST");
+        assert_eq!(info.suffix_code, "N");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn geocode_map_parses_coordinates_and_skips_invalid_pid() {
+        let dir = temp_dir("geocode");
+        fs::write(
+            dir.join("VIC_ADDRESS_DEFAULT_GEOCODE_psv.psv"),
+            "IGNORED|ADDRESS_DETAIL_PID|X|LONGITUDE|LATITUDE\nx|GAVIC1|y|144.9631|-37.8136\nx|not-a-pid|y|1.0|2.0\n",
+        )
+        .unwrap();
+        let map = load_geocode_map(&dir, "VIC");
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get(&1), Some(&(-37.8136, 144.9631)));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn geocode_map_defaults_unparsable_coordinates_to_zero() {
+        let dir = temp_dir("geocode-zero");
+        fs::write(
+            dir.join("VIC_ADDRESS_DEFAULT_GEOCODE_psv.psv"),
+            "IGNORED|ADDRESS_DETAIL_PID|X|LONGITUDE|LATITUDE\nx|GAVIC7|y|not-a-number|\n",
+        )
+        .unwrap();
+        let map = load_geocode_map(&dir, "VIC");
+        assert_eq!(map.get(&7), Some(&(0.0, 0.0)));
+        fs::remove_dir_all(&dir).ok();
+    }
+}
