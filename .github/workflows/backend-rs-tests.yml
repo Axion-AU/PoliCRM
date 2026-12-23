@@ -1,0 +1,22 @@
+name: backend-rs tests
+
+on:
+  pull_request:
+    paths:
+      - "backend-rs/**"
+      - ".github/workflows/backend-rs-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend-rs
+      - name: Run tests
+        run: cargo test --locked
